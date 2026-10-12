@@ -72,7 +72,7 @@ class AcquisitionGatePostgresTests(Task225Base):
     def child(self, command, timeout):
         """One batch: persist what the Catalog lists, through the real writers."""
         from scripts import collect_ndvi
-        from scripts.collect_satellite_indices import _insert_satellite_index_record
+        from scripts.collect_satellite_indices import PersistenceOutcome, _insert_satellite_index_record
 
         self.child_calls += 1
         ids = [int(value) for value in command[command.index("--field-ids") + 1].split(",")]
@@ -96,10 +96,12 @@ class AcquisitionGatePostgresTests(Task225Base):
             else:
                 for day in days:
                     for code in INDICES:
-                        if _insert_satellite_index_record(field_id=field_id, captured_date=day, index_code=code,
-                                                          mean_value=0.4, satellite="Sentinel-2", min_value=0.2,
-                                                          max_value=0.6, std_value=0.05, valid_pixels_pct=96.0,
-                                                          enterprise_id=self.enterprise[field_id]):
+                        # TASK_255: a typed outcome; a failed write raises instead of reading as a skip.
+                        outcome = _insert_satellite_index_record(
+                            field_id=field_id, captured_date=day, index_code=code, mean_value=0.4,
+                            satellite="Sentinel-2", min_value=0.2, max_value=0.6, std_value=0.05,
+                            valid_pixels_pct=96.0, enterprise_id=self.enterprise[field_id])
+                        if outcome is PersistenceOutcome.INSERTED:
                             inserted += 1
                         else:
                             skipped += 1
