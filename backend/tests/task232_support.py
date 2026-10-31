@@ -172,8 +172,8 @@ class AnalyticsFlow(ClosedLoopFlow):
             }, headers={"Idempotency-Key": self.key("work")}), 201)
             version = body["version"]
             work.append([body["item_id"], body["item_version"]])
-        version = self.ok(boss.post(f"/api/agronomy-plans/{plan_id}/transition", json={
-            "expected_version": version, "reason": "Approved by the farm manager", "operation": "approve",
+        version = self.ok(worker.post(f"/api/agronomy-plans/{plan_id}/transition", json={
+            "expected_version": version, "reason": "Approved by the field agronomist", "operation": "approve",
         }, headers={"Idempotency-Key": self.key("approve")}))["version"]
         if stop == "approved":
             return
@@ -223,8 +223,8 @@ class AnalyticsFlow(ClosedLoopFlow):
             }, headers={"Idempotency-Key": self.key("work")}), 201)
             version = body["version"]
             items.append([body["item_id"], body["item_version"]])
-        version = self.ok(boss.post(f"/api/agronomy-plans/{plan_id}/transition", json={
-            "expected_version": version, "reason": "Approved by the farm manager", "operation": "approve",
+        version = self.ok(worker.post(f"/api/agronomy-plans/{plan_id}/transition", json={
+            "expected_version": version, "reason": "Approved by the field agronomist", "operation": "approve",
         }, headers={"Idempotency-Key": self.key("approve")}))["version"]
         for index in started:
             item = items[index]

@@ -252,10 +252,24 @@ def draft(db, user, payload, key):
     return response
 
 
+def approval_permission(db, actor, plan):
+    """AGR-01: only an active agronomist of the plan's enterprise, never its creator."""
+    if actor.role!='agronomist':
+        raise HTTPException(403, 'Only an agronomist can approve a plan')
+    if actor.user_id==plan['created_by_id']:
+        raise HTTPException(403, 'The plan creator cannot approve their own plan')
+    if not one(db, "SELECT id FROM users WHERE id=:id AND enterprise_id=:enterprise AND role='agronomist' AND is_active=true", {'id':actor.user_id, 'enterprise':plan['enterprise_id']}):
+        raise HTTPException(403, 'Only an active agronomist of this enterprise can approve a plan')
+
+
 def begin_command(db, user, identifier, operation, payload, key):
     actor = inspections._actor(user, write=True)
     inspections._write_roles(actor, DECISION_ROLES)
     plan = plan_row(db, actor, identifier, lock=True)
+    # Before replay and check_version: a denied approval neither reads a stored
+    # success nor commits a conflict event.
+    if operation=='transition' and payload.operation=='approve':
+        approval_permission(db, actor, plan)
     digest = fingerprint(operation, identifier, payload)
     prior = replay(db, actor, key, digest)
     return actor, plan, digest, prior

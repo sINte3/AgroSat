@@ -87,13 +87,13 @@ class ClosedLoopFlow(Task225Base):
         self.assertEqual(response.status_code, 201, response.text)
         work = response.json()
         item_id, item_version = work["item_id"], work["item_version"]
-        response = manager.post(f"/api/agronomy-plans/{plan['plan_id']}/transition", json={
-            "expected_version": work["version"], "reason": "Approved by the farm manager",
+        agronomist = self.client(self.agronomist_a)
+        response = agronomist.post(f"/api/agronomy-plans/{plan['plan_id']}/transition", json={
+            "expected_version": work["version"], "reason": "Approved by the field agronomist",
             "operation": "approve",
         }, headers={"Idempotency-Key": f"{key_prefix}-approve"})
         self.assertEqual(response.status_code, 200, response.text)
         plan_version = response.json()["version"]
-        agronomist = self.client(self.agronomist_a)
         response = agronomist.post(f"/api/agronomy-plans/{plan['plan_id']}/work/{item_id}/transition", json={
             "expected_version": item_version, "expected_plan_version": plan_version,
             "reason": "Crew on site", "operation": "start",
