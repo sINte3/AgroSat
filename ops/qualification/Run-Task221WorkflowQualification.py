@@ -234,6 +234,96 @@ def main() -> int:
             "add work",
         )
         item_id = added["item_id"]
+
+        def approval_state() -> dict:
+            """Fresh plan read plus a plan-scoped event count for the approval proofs."""
+            plan = require(
+                call("GET", f"/api/agronomy-plans/{plan_id}"), 200, "approval state"
+            )
+            with engine.connect() as connection:
+                events = connection.execute(
+                    text(
+                        "SELECT count(*) AS events,"
+                        "count(*) FILTER (WHERE event_type='approve') AS approvals,"
+                        "count(*) FILTER (WHERE event_type='conflict') AS conflicts "
+                        "FROM agronomy_events WHERE plan_id=:plan"
+                    ),
+                    {"plan": plan_id},
+                ).mappings().one()
+            return {
+                **{
+                    key: plan[key]
+                    for key in (
+                        "status",
+                        "version",
+                        "approved_by_id",
+                        "created_by_id",
+                        "enterprise_id",
+                    )
+                },
+                **events,
+            }
+
+        # AGR-01 negative proof: the admin who drafted the plan is refused (403)
+        # and the refusal writes nothing.
+        before_denial = approval_state()
+        if (
+            before_denial["status"] != "draft"
+            or before_denial["version"] != added["version"]
+            or before_denial["approved_by_id"] is not None
+            or before_denial["approvals"]
+        ):
+            raise AssertionError(f"unexpected pre-approval state: {before_denial}")
+        denied_key = f"task221-admin-approve-{tag}"
+        denied = require(
+            call(
+                "POST",
+                f"/api/agronomy-plans/{plan_id}/transition",
+                json={
+                    "operation": "approve",
+                    "expected_version": added["version"],
+                    "reason": "Admin approval attempt must be refused",
+                },
+                headers={"Idempotency-Key": denied_key},
+            ),
+            403,
+            "admin approve denied",
+        )
+        after_denial = approval_state()
+        with engine.connect() as connection:
+            denied_events = connection.execute(
+                text(
+                    "SELECT count(*) FROM agronomy_events "
+                    "WHERE actor_key=:actor AND command_key=:key"
+                ),
+                {"actor": f"user:{admin}", "key": denied_key},
+            ).scalar_one()
+        if after_denial != before_denial or denied_events:
+            raise AssertionError(
+                "admin approval denial had side effects: "
+                f"{before_denial} -> {after_denial}, stored={denied_events}"
+            )
+
+        # Positive approval by the seeded agronomist: active, same enterprise as
+        # the plan, not the plan creator.
+        with engine.connect() as connection:
+            approver = connection.execute(
+                text(
+                    "SELECT id FROM users WHERE id=:id AND role='agronomist' "
+                    "AND is_active=true AND enterprise_id=:enterprise AND id<>:creator"
+                ),
+                {
+                    "id": agronomist,
+                    "enterprise": after_denial["enterprise_id"],
+                    "creator": after_denial["created_by_id"],
+                },
+            ).scalar_one_or_none()
+        if approver != agronomist:
+            raise AssertionError(
+                "seeded agronomist is not an independent active approver "
+                "for the plan enterprise"
+            )
+        current["actor"] = actors["agronomist"]
         approved = require(
             call(
                 "POST",
@@ -241,13 +331,25 @@ def main() -> int:
                 json={
                     "operation": "approve",
                     "expected_version": added["version"],
-                    "reason": "Manager approved scope and accountability",
+                    "reason": "Independent agronomist approved scope and accountability",
                 },
                 headers={"Idempotency-Key": f"task221-approve-{tag}"},
             ),
             200,
             "approve",
         )
+        approved_state = approval_state()
+        if (
+            approved["status"] != "approved"
+            or approved_state["status"] != "approved"
+            or approved_state["approved_by_id"] != agronomist
+            or approved_state["version"] != added["version"] + 1
+            or approved_state["approvals"] != 1
+            or approved_state["conflicts"] != after_denial["conflicts"]
+        ):
+            raise AssertionError(
+                f"independent agronomist approval not recorded: {approved_state}"
+            )
         current["actor"] = actors["agronomist"]
         started = require(
             call(
@@ -552,6 +654,26 @@ def main() -> int:
             "notification_transition_replayed": True,
             "cross_tenant_non_enumeration": 2,
             "viewer_write_denials": 1,
+            "admin_approval_denials": 1,
+            "approval": {
+                "admin_denial_status": 403,
+                "admin_denial_detail": denied.get("detail"),
+                "state_unchanged_by_denial": {
+                    key: after_denial[key]
+                    for key in (
+                        "status",
+                        "version",
+                        "approved_by_id",
+                        "events",
+                        "approvals",
+                        "conflicts",
+                    )
+                },
+                "approved_by_role": "agronomist",
+                "approved_by_id": approved_state["approved_by_id"],
+                "plan_created_by_id": approved_state["created_by_id"],
+                "approved_version": approved_state["version"],
+            },
             "query_counts": query_counts,
             "query_budgets": {"queue": 3, "summary": 2, "detail": 12, "timeline": 3},
             "duplicate_notification_identities": duplicate_notifications,
