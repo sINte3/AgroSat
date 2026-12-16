@@ -355,7 +355,7 @@ function AppLayout() {
         onMobileClose={closeMobileNavigation}
       />
 
-      <main className="flex-1 overflow-hidden relative">
+      <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
         <Header
           {...getHeaderInfo()}
           currentView={view}
@@ -363,6 +363,7 @@ function AppLayout() {
           onMobileNavigationToggle={toggleMobileNavigation}
         />
         {/* A rendering failure of one page keeps the shell (sidebar, header) usable. */}
+        <div className="relative min-h-0 flex-1 overflow-hidden">
         <RenderErrorBoundary
           resetKey={location.pathname}
           fallback={({ reset }) => (
@@ -377,6 +378,7 @@ function AppLayout() {
         >
           {renderContent()}
         </RenderErrorBoundary>
+        </div>
       </main>
     </div>
   );

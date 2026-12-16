@@ -358,7 +358,7 @@ export default function ReportsPage({ onNavigate }) {
 
   if (error && !loading) {
     return (
-      <div className="p-6 pt-16 h-full flex flex-col">
+      <div className="p-6 pt-4 h-full flex flex-col">
         <div className="flex flex-col items-center justify-center py-16 text-center">
           <div className="w-14 h-14 rounded-full bg-red-100 flex items-center justify-center mb-4">
             <svg className="w-7 h-7 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -380,7 +380,7 @@ export default function ReportsPage({ onNavigate }) {
 
   if (loading) {
     return (
-      <div className="p-6 pt-16 h-full flex flex-col overflow-y-auto">
+      <div className="p-6 pt-4 h-full flex flex-col overflow-y-auto">
         {/* Header skeleton */}
         <div className="mb-6">
           <div className="h-7 bg-agro-surface2 rounded w-32 mb-2 animate-pulse" />
@@ -423,7 +423,7 @@ export default function ReportsPage({ onNavigate }) {
 
   if (!data) {
     return (
-      <div className="p-6 pt-16 h-full flex flex-col">
+      <div className="p-6 pt-4 h-full flex flex-col">
         <div className="flex flex-col items-center justify-center py-16 text-center">
           <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mb-4">
             <svg className="w-8 h-8 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -447,7 +447,7 @@ export default function ReportsPage({ onNavigate }) {
   const sortedEnterprises = getSortedFilteredEnterprises();
 
   return (
-    <div className="p-6 pt-16 h-full flex flex-col overflow-y-auto">
+    <div className="p-6 pt-4 h-full flex flex-col overflow-y-auto">
 
       {/* ═══════════════════════════════════════════════════════════
           Section 4.1: Page Header

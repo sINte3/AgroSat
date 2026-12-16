@@ -175,7 +175,7 @@ export default function DashboardPage({ onNavigate, onFieldClick, onFieldHighlig
   if (loading) {
     return (
       <div className="flex flex-col h-full">
-        <div className="p-4 lg:p-6 pt-16 space-y-4">
+        <div className="p-4 lg:p-6 pt-4 space-y-4">
           <SummaryCards summary={null} loading={true} />
           <div className="space-y-2">
             {[...Array(4)].map((_, i) => (
@@ -191,7 +191,7 @@ export default function DashboardPage({ onNavigate, onFieldClick, onFieldHighlig
   if (error) {
     return (
       <div className="flex flex-col h-full">
-        <div className="p-4 lg:p-6 pt-16 space-y-4">
+        <div className="p-4 lg:p-6 pt-4 space-y-4">
           <SummaryCards summary={null} loading={false} />
           <div className="flex flex-col items-center justify-center py-16 text-center">
             <div className="w-14 h-14 rounded-full bg-red-100 flex items-center justify-center mb-4">
@@ -216,7 +216,7 @@ export default function DashboardPage({ onNavigate, onFieldClick, onFieldHighlig
 
   return (
     <div className="flex flex-col h-full">
-      <div className="h-full overflow-y-auto p-4 pt-16 lg:p-8 lg:pt-20 space-y-6">
+      <div className="h-full overflow-y-auto p-4 pt-4 lg:p-8 lg:pt-8 space-y-6">
         {/* Sub-header with cluster info and last update */}
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div><p className="text-sm text-agro-muted">

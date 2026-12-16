@@ -648,7 +648,7 @@ export default function EnterpriseDetailPage({ enterpriseId, onBack }) {
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       {/* Шапка */}
-      <div className="flex-col px-6 pb-4 pt-20 md:flex-row md:pt-4" style={{
+      <div className="flex-col px-6 pb-4 pt-4 md:flex-row" style={{
         display: 'flex',
         alignItems: 'flex-start',
         justifyContent: 'space-between',

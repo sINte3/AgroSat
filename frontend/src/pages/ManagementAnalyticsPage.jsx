@@ -314,7 +314,7 @@ export default function ManagementAnalyticsPage({ enterprises = [] }) {
         : view.error ? `Ошибка: ${view.error.title}.` : '';
 
   return (
-    <section className="h-full overflow-y-auto px-3 pb-24 pt-20 sm:px-4 md:px-6" aria-label="Управленческая аналитика" data-testid="management-analytics-page">
+    <section className="h-full overflow-y-auto px-3 pb-24 pt-4 sm:px-4 md:px-6" aria-label="Управленческая аналитика" data-testid="management-analytics-page">
       <div className="mx-auto max-w-[1560px] space-y-4">
         <AnalyticsFilters
           isAdmin={isAdmin}
