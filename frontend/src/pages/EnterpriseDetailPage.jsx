@@ -18,7 +18,7 @@ import EnterpriseFieldsTable from '../components/Enterprise/EnterpriseFieldsTabl
 import NDVIHistoryModal from '../components/Enterprise/NDVIHistoryModal';
 import EnterpriseReport from '../components/Enterprise/EnterpriseReport';
 import CommercialTenantPanel from '../components/Enterprise/CommercialTenantPanel';
-import { getEnterprise, getAlerts } from '../api/client';
+import { getEnterprise, getAlerts, downloadEnterpriseReportPdf } from '../api/client';
 import client from '../api/client';
 import { useAuth } from '../context/AuthContext';
 
@@ -576,11 +576,26 @@ export default function EnterpriseDetailPage({ enterpriseId, onBack }) {
   }, []);
 
   // ─── Скачать PDF отчёт (серверная генерация) ──────────────────────────────
-  const handleDownloadPDF = useCallback(() => {
-    window.open(
-      `/api/reports/enterprise/${enterpriseId}/pdf`,
-      '_blank'
-    );
+  const handleDownloadPDF = useCallback(async () => {
+    // Запрос идёт через client, поэтому уходит с токеном входа (window.open его не отправлял → 401).
+    let objectUrl = null;
+    try {
+      const response = await downloadEnterpriseReportPdf(enterpriseId);
+      objectUrl = window.URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }));
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = `agrosat-enterprise-${enterpriseId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (err) {
+      const status = err?.response?.status;
+      window.alert(status === 401 || status === 403
+        ? 'Нет доступа к скачиванию PDF. Войдите заново или проверьте права.'
+        : 'Не удалось сформировать PDF. Попробуйте позже.');
+    } finally {
+      if (objectUrl) window.URL.revokeObjectURL(objectUrl);
+    }
   }, [enterpriseId]);
 
   // ─── AI Анализ ────────────────────────────────────────────────────────────

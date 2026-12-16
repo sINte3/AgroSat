@@ -272,6 +272,13 @@ export async function getManagementSatelliteIndicesSummary(params = {}, signal) 
   return data;
 }
 
+export async function downloadEnterpriseReportPdf(enterpriseId, signal) {
+  return client.get(`reports/enterprise/${enterpriseId}/pdf`, {
+    responseType: 'blob',
+    signal,
+  });
+}
+
 export async function downloadManagementReportPdf(signal) {
   const response = await client.get('reports/management/pdf', {
     responseType: 'blob',

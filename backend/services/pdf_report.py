@@ -22,22 +22,47 @@ from reportlab.pdfbase.ttfonts import TTFont
 
 logger = logging.getLogger(__name__)
 
-# Windows Arial — поддерживает кириллицу, всегда присутствует на Windows
-ARIAL_REGULAR = r"C:\Windows\Fonts\arial.ttf"
-ARIAL_BOLD = r"C:\Windows\Fonts\arialbd.ttf"
+# Шрифт с кириллицей. На сервере (Windows) это Arial; на Linux/macOS — DejaVu/Liberation.
+# Можно задать свой файл переменными AGROSAT_PDF_FONT и AGROSAT_PDF_FONT_BOLD.
+_REGULAR_CANDIDATES = [
+    r"C:\Windows\Fonts\arial.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    "/Library/Fonts/Arial.ttf",
+    "/System/Library/Fonts/Supplemental/Arial.ttf",
+]
+_BOLD_CANDIDATES = [
+    r"C:\Windows\Fonts\arialbd.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    "/Library/Fonts/Arial Bold.ttf",
+    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+]
 
 _FONTS_REGISTERED = False
+
+
+def _first_existing(env_name: str, candidates: list) -> str | None:
+    explicit = os.environ.get(env_name, "").strip()
+    for path in ([explicit] if explicit else []) + candidates:
+        if path and os.path.isfile(path):
+            return path
+    return None
 
 
 def _register_fonts():
     global _FONTS_REGISTERED
     if _FONTS_REGISTERED:
         return
-    pdfmetrics.registerFont(TTFont("AppFont", ARIAL_REGULAR))
-    if os.path.exists(ARIAL_BOLD):
-        pdfmetrics.registerFont(TTFont("AppFont-Bold", ARIAL_BOLD))
-    else:
-        pdfmetrics.registerFont(TTFont("AppFont-Bold", ARIAL_REGULAR))
+    regular = _first_existing("AGROSAT_PDF_FONT", _REGULAR_CANDIDATES)
+    if regular is None:
+        raise RuntimeError(
+            "Не найден шрифт с кириллицей для PDF. Установите DejaVu Sans или задайте "
+            "путь к .ttf в переменной AGROSAT_PDF_FONT."
+        )
+    bold = _first_existing("AGROSAT_PDF_FONT_BOLD", _BOLD_CANDIDATES) or regular
+    pdfmetrics.registerFont(TTFont("AppFont", regular))
+    pdfmetrics.registerFont(TTFont("AppFont-Bold", bold))
     _FONTS_REGISTERED = True
 
 

@@ -20,13 +20,4 @@ for (const filename of sourceFiles(sourceRoot)) {
   assert.doesNotMatch(readFileSync(filename, 'utf8'), forbiddenApiOrigin, filename);
 }
 
-const enterpriseDetail = readFileSync(
-  path.join(sourceRoot, 'pages', 'EnterpriseDetailPage.jsx'),
-  'utf8',
-);
-assert.match(
-  enterpriseDetail,
-  /`\/api\/reports\/enterprise\/\$\{enterpriseId\}\/pdf`/,
-);
-
 console.log('PASS production API origin contract');
