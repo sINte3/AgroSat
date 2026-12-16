@@ -194,3 +194,23 @@ class EndpointTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RiskScaleSeverityTests(unittest.TestCase):
+    """TASK_280: alerts written with the risk scale must not break the screen."""
+
+    def test_high_and_medium_alerts_are_scored_and_reported_as_valid_levels(self):
+        from schemas.field_attention import AlertSummary
+        alerts = [alert(1, "high"), alert(2, "medium"), alert(3, "critical"), alert(4, "low")]
+        result = score_field(alerts, five(), date(2026, 7, 15))
+        summary = result["alert_summary"]
+        self.assertEqual((summary["critical"], summary["warning"], summary["info"]), (1, 2, 1))
+        AlertSummary(**summary)  # the response schema accepts it: no more HTTP 500
+
+    def test_generated_alert_payload_uses_the_three_level_vocabulary(self):
+        from services.satellite_alert_generation import build_alert_from_candidate
+        for risk, expected in (("critical", "critical"), ("high", "warning"),
+                               ("medium", "warning"), ("low", "info")):
+            payload = build_alert_from_candidate({"alert_type": "vegetation_low_ndvi",
+                                                  "reason_code": "low_ndvi", "severity": risk})
+            self.assertEqual(payload["severity"], expected)

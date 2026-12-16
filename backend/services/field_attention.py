@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from sqlalchemy import text
 
+from services.alert_severity import ALERT_SEVERITIES, normalize_alert_severity
 from api.dependencies import ALLOWED_ROLES, is_tenant_role, normalize_role
 from services.agronomic_interpretation import (
     INDEX_CODES,
@@ -42,8 +43,9 @@ def _reason(code, label, points, indices=None, count=1):
 
 def score_field(alerts: list, interpretations: list[dict], date_to: date) -> dict:
     """Score one field using only active alerts and accepted interpretations."""
-    counts = {severity: sum(a.severity == severity for a in alerts)
-              for severity in ("critical", "warning", "info")}
+    severity_of = {id(a): normalize_alert_severity(a.severity) for a in alerts}
+    counts = {severity: sum(v == severity for v in severity_of.values())
+              for severity in ALERT_SEVERITIES}
     reasons = []
     alert_points = 0
     if counts["critical"]:
@@ -127,12 +129,12 @@ def score_field(alerts: list, interpretations: list[dict], date_to: date) -> dic
     checks = list(dict.fromkeys(checks))[:5]
     observed = [i["latest_observation"]["observed_at"] for i in interpretations if i.get("latest_observation")]
     stale = [INDEX_LABEL[i["code"]] for i in interpretations if i["data_status"] == "stale"]
-    ordered_alerts = sorted(alerts, key=lambda a: ({"critical": 0, "warning": 1, "info": 2}.get(a.severity, 3), -a.triggered_at.timestamp(), a.id))
+    ordered_alerts = sorted(alerts, key=lambda a: ({"critical": 0, "warning": 1, "info": 2}.get(severity_of[id(a)], 3), -a.triggered_at.timestamp(), a.id))
     return {
         "priority": priority, "attention_score": score, "reasons": reasons,
         "alert_summary": {"active_total": len(alerts), **counts,
             "latest_triggered_at": max((a.triggered_at for a in alerts), default=None),
-            "top_alerts": [{"id": a.id, "type": a.alert_type, "severity": a.severity,
+            "top_alerts": [{"id": a.id, "type": a.alert_type, "severity": severity_of[id(a)],
                             "title": a.title, "triggered_at": a.triggered_at} for a in ordered_alerts[:3]]},
         "spectral_summary": {"overall_confidence": overall_confidence(interpretations),
             "latest_observation_date": max(observed) if observed else None,

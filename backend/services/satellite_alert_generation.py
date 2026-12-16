@@ -59,6 +59,8 @@ MIN_SEVERITY_PER_REASON: dict[str, str] = {
     "suspicious_value": "high",
 }
 
+from services.alert_severity import normalize_alert_severity  # noqa: E402
+
 SEVERITY_ORDER = {"low": 1, "medium": 2, "high": 3, "critical": 4}
 
 ALERT_SOURCE = "agronomic_risk_engine"
@@ -328,7 +330,7 @@ def build_alert_from_candidate(candidate: dict) -> dict:
     return {
         "field_id": candidate.get("field_id"),
         "alert_type": alert_type,
-        "severity": severity,
+        "severity": normalize_alert_severity(severity),
         "title": title,
         "description": description,
         "recommendation": recommendation,
