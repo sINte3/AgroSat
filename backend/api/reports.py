@@ -233,6 +233,7 @@ def _fetch_management_summary_data(
         "total_active": _coalesce_int(alert_row.total_active) if alert_row else 0,
         "critical": _coalesce_int(alert_row.critical) if alert_row else 0,
         "high": _coalesce_int(alert_row.high) if alert_row else 0,
+        "warning": _coalesce_int(alert_row.high) if alert_row else 0,  # same bucket, canonical name
         "info": _coalesce_int(alert_row.info) if alert_row else 0,
         "latest_items": [
             {

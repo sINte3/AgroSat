@@ -3,20 +3,18 @@ import { getManagementReportSummary, getManagementSatelliteIndicesSummary, downl
 import ExecutiveAccountability from '../components/Reports/ExecutiveAccountability';
 import { useAuth } from '../context/AuthContext';
 
-// ─── Severity count extraction helper ─────────────────────────────────────
+// ─── Severity counts ────────────────────────────────────────────────────
+// Итоги берём у сервера (по всем активным алертам). Раньше считали по
+// latest_items — это всего 10 последних, поэтому экран показывал 10 вместо 17.
 
 function getSeverityCounts(alerts) {
-  if (!alerts || !Array.isArray(alerts.latest_items) || !alerts.latest_items.length) {
-    return { total: 0, critical: 0, warning: 0, info: 0 };
-  }
-  const counts = { total: 0, critical: 0, warning: 0, info: 0 };
-  alerts.latest_items.forEach((a) => {
-    counts.total++;
-    if (a.severity === 'critical') counts.critical++;
-    else if (a.severity === 'warning') counts.warning++;
-    else if (a.severity === 'info') counts.info++;
-  });
-  return counts;
+  if (!alerts) return { total: 0, critical: 0, warning: 0, info: 0 };
+  return {
+    total: Number(alerts.total_active) || 0,
+    critical: Number(alerts.critical) || 0,
+    warning: Number(alerts.warning ?? alerts.high) || 0,
+    info: Number(alerts.info) || 0,
+  };
 }
 
 // ─── NDVI color ──────────────────────────────────────────────────────────
