@@ -6,9 +6,56 @@ import INDEX_METADATA from '../config/indexMetadata';
 import { getFieldAttentionQueue } from '../api/fieldAttention';
 import { getAnomalyInspectionQueue } from '../api/anomalyInspections';
 import { dashboardAlertTotals, finiteCount } from '../utils/dashboardTotals';
+import { formatTashkentDateTime } from '../utils/tashkentTime';
 
 const RECENT_ALERT_REQUEST_LIMIT = 20;
 const RECENT_ALERT_DISPLAY_LIMIT = 5;
+
+/* ── Dates (TASK_270, DATA-01) ─────────────────────────────────
+ * A capture date (`YYYY-MM-DD`) is a calendar day, not an instant: it is
+ * shown as that same day in every browser time zone and never gains a time
+ * of day. `computed_at` is the UTC instant the server computed the summary;
+ * it is shown in Asia/Tashkent and only when it carries an explicit offset. */
+const CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const OFFSET_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+const CALENDAR_DATE_FORMATS = {
+  numeric: { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' },
+  long: { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' },
+};
+
+function formatCalendarDate(value, style = 'numeric') {
+  const match = typeof value === 'string' ? CALENDAR_DATE.exec(value) : null;
+  if (!match) return null;
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return date.toLocaleDateString('ru-RU', CALENDAR_DATE_FORMATS[style]);
+}
+
+function formatComputedAt(value) {
+  if (typeof value !== 'string' || !OFFSET_TIMESTAMP.test(value)) return null;
+  return formatTashkentDateTime(value, null);
+}
+
+/**
+ * Satellite freshness of the dashboard summary. Only the explicit
+ * `latest_accepted_capture_date` is trusted; a response without that key
+ * predates TASK_267, whose `last_updated` was the request date, so it is
+ * reported as unconfirmed rather than shown as a capture date.
+ */
+function describeSummaryFreshness(summary) {
+  const computedAt = formatComputedAt(summary?.computed_at);
+  const computed = computedAt ? { raw: summary.computed_at, text: computedAt } : null;
+  if (!summary) return { state: 'unavailable', computed: null };
+  if (!Object.prototype.hasOwnProperty.call(summary, 'latest_accepted_capture_date')) {
+    return { state: 'legacy', computed };
+  }
+  const raw = summary.latest_accepted_capture_date;
+  if (raw === null) return { state: 'none', computed };
+  const long = formatCalendarDate(raw, 'long');
+  if (!long) return { state: 'invalid', computed };
+  return { state: 'captured', computed, capture: { raw, long, numeric: formatCalendarDate(raw) } };
+}
 
 const ALERT_TYPE_LABELS = {
   ndvi_low:    'NDVI ниже нормы для фазы роста',
@@ -84,9 +131,10 @@ export default function DashboardPage({ onNavigate, onFieldClick, onFieldHighlig
     [allAlerts]
   );
 
-  const lastUpdated = summary?.last_updated
-    ? new Date(summary.last_updated).toLocaleString('ru-RU')
-    : null;
+  const freshness = useMemo(() => describeSummaryFreshness(summary), [summary]);
+  // Coverage counts every stored index record, without the summary's
+  // acceptance filter, so its latest date is a separate fact.
+  const coverageLatestDate = formatCalendarDate(coverage?.summary?.latest_captured_date);
 
   /* ── Alert row component ───────────────────────────────────── */
   function AlertRow({ alert }) {
@@ -173,7 +221,12 @@ export default function DashboardPage({ onNavigate, onFieldClick, onFieldHighlig
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div><p className="text-sm text-agro-muted">
             Бухоро Агрокластер
-            {lastUpdated && ` · Данные от ${lastUpdated}`}
+            {freshness.state === 'captured' && (
+              <span data-testid="dashboard-capture-subheader">{' · Последнее принятое спутниковое наблюдение: '}<time dateTime={freshness.capture.raw}>{freshness.capture.numeric}</time></span>
+            )}
+            {freshness.state === 'none' && (
+              <span data-testid="dashboard-capture-subheader" className="font-medium text-amber-800">{' · Нет принятого спутникового наблюдения'}</span>
+            )}
           </p></div>
           <div className="flex flex-wrap gap-2"><button type="button" onClick={() => onNavigate('field-attention')} className="btn-primary rounded-lg px-4 py-2 text-sm">Открыть очередь внимания</button><button type="button" onClick={() => onNavigate('fields')} className="btn-secondary rounded-lg px-4 py-2 text-sm">Перейти к полям</button></div>
         </div>
@@ -186,11 +239,12 @@ export default function DashboardPage({ onNavigate, onFieldClick, onFieldHighlig
             ['Поля требуют внимания', attentionCount, 'field-attention'],
             ['Открытые осмотры', activeInspectionCount, 'field-inspections'],
             ['Активные предупреждения', alertTotals?.active ?? null, 'alerts'],
-            ['Последний спутниковый снимок', coverage?.summary?.latest_captured_date ? new Date(coverage.summary.latest_captured_date).toLocaleDateString('ru-RU') : null, 'fields'],
-          ].map(([label, value, target]) => (
+            ['Последний спутниковый снимок', coverageLatestDate, 'fields', 'по всем сохранённым индексам'],
+          ].map(([label, value, target, note]) => (
             <button key={label} type="button" onClick={() => onNavigate(target)} className="card p-4 text-left focus:outline-none focus:ring-2 focus:ring-agro-accent">
               <span className="text-sm text-agro-muted">{label}</span>
               <span className="mt-2 block text-2xl font-bold text-agro-text">{value ?? 'Нет данных'}</span>
+              {note && <span className="mt-1 block text-xs text-agro-muted">{note}</span>}
             </button>
           ))}
         </section>
@@ -320,33 +374,56 @@ export default function DashboardPage({ onNavigate, onFieldClick, onFieldHighlig
               </div>
             )}
 
-            {/* Satellite data freshness */}
-            {lastUpdated && (
-              <div className="card">
-                <h2 className="text-sm font-semibold text-agro-text mb-3">
-                  Свежесть данных
-                </h2>
-                <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-agro-surface2 text-agro-accent">
-                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                        d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-                      />
-                    </svg>
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-agro-text">
-                      {new Date(summary.last_updated).toLocaleDateString('ru-RU', {
-                        day: 'numeric',
-                        month: 'long',
-                        year: 'numeric',
-                      })}
-                    </p>
-                    <p className="text-xs text-agro-muted">последнее обновление спутниковых данных</p>
-                  </div>
+            {/* Satellite observation of the summary scope (TASK_270): always
+                shown; the summary computation time is a separate, labelled fact. */}
+            <section className="card" aria-labelledby="dashboard-freshness-heading" data-testid="dashboard-freshness" data-capture-state={freshness.state}>
+              <h2 id="dashboard-freshness-heading" className="text-sm font-semibold text-agro-text mb-3">
+                Спутниковое наблюдение
+              </h2>
+              <div className="flex items-center gap-3">
+                <div className={`p-2 rounded-lg ${freshness.state === 'captured' ? 'bg-agro-surface2 text-agro-accent' : 'bg-amber-50 text-amber-800'}`} aria-hidden="true">
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                      d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+                    />
+                  </svg>
+                </div>
+                <div data-testid="dashboard-capture-date">
+                  {freshness.state === 'captured' ? (
+                    <>
+                      <p className="text-sm font-medium text-agro-text">
+                        <time dateTime={freshness.capture.raw}>{freshness.capture.long}</time>
+                      </p>
+                      <p className="text-xs text-agro-muted">дата съёмки последнего принятого наблюдения NDVI по полям сводки</p>
+                    </>
+                  ) : freshness.state === 'none' ? (
+                    <>
+                      <p className="text-sm font-semibold text-amber-800">Нет принятого спутникового наблюдения</p>
+                      <p className="text-xs text-agro-muted">Ни один снимок NDVI по полям сводки не прошёл проверку качества, или снимков ещё нет.</p>
+                    </>
+                  ) : freshness.state === 'unavailable' ? (
+                    <>
+                      <p className="text-sm font-semibold text-amber-800">Дата наблюдения недоступна</p>
+                      <p className="text-xs text-agro-muted">Сводка сервера не загрузилась.</p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-sm font-semibold text-amber-800">Дата наблюдения не подтверждена</p>
+                      <p className="text-xs text-agro-muted">
+                        {freshness.state === 'legacy'
+                          ? 'Сервер не передал дату принятого спутникового наблюдения.'
+                          : 'Сервер передал дату наблюдения в неизвестном формате.'}
+                      </p>
+                    </>
+                  )}
                 </div>
               </div>
-            )}
+              {freshness.computed && (
+                <p className="mt-3 border-t border-agro-border pt-2 text-xs text-agro-muted" data-testid="dashboard-computed-at">
+                  Сводка сформирована: <time dateTime={freshness.computed.raw}>{freshness.computed.text}</time> (Ташкент)
+                </p>
+              )}
+            </section>
 
             {/* Average NDVI */}
             {summary?.avg_ndvi != null && (
@@ -405,12 +482,15 @@ export default function DashboardPage({ onNavigate, onFieldClick, onFieldHighlig
               <h2 className="text-sm font-semibold text-agro-text">
                 Покрытие и свежесть спутниковых данных
               </h2>
-              {coverage.summary.latest_captured_date && (
-                <span className="text-xs text-agro-muted">
-                  Данные от {new Date(coverage.summary.latest_captured_date).toLocaleDateString('ru-RU')}
+              {coverageLatestDate && (
+                <span className="text-xs text-agro-muted" data-testid="coverage-latest-date">
+                  Последний снимок от {coverageLatestDate}
                 </span>
               )}
             </div>
+            <p className="-mt-1 mb-3 text-xs text-agro-muted">
+              По всем сохранённым записям спутниковых индексов, без отбора по качеству снимка; дата может отличаться от принятого наблюдения NDVI в сводке.
+            </p>
 
             {/* Summary grid */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
