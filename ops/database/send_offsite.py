@@ -8,7 +8,7 @@ with the owner. Destination is normally a Google Drive for desktop folder, which
         --destination "G:\\My Drive\\AgroSat_backups" [--age-exe C:\\Tools\\age\\age.exe] [--keep 30]
 
 Exit 0: every sealed backup newer than the last sent one is now encrypted in the destination.
-Exit 2: bad arguments. Exit 3: nothing to send or an encryption failure (the run is not green).
+Exit 2: bad arguments. Exit 3: nothing to send, an encryption failure or a failed cloud push (rclone) (the run is not green).
 """
 from __future__ import annotations
 
@@ -94,6 +94,16 @@ def send(backup_root: Path, destination: Path, encrypt: Callable[[Path, Path], N
             "newest_is_offsite": newest in sent_ids(destination), "pruned": prune(destination, keep)}
 
 
+def push_with_rclone(rclone_exe: str, folder: Path, remote: str) -> None:
+    """Mirror the encrypted folder to the cloud. Only encrypted files are included; --max-delete
+    stops a bug from wiping the cloud copy."""
+    completed = subprocess.run(
+        [rclone_exe, "sync", str(folder), remote, "--include", "*.zip.age", "--include", "*.zip.age.sha256",
+         "--max-delete", "5", "--retries", "3"], capture_output=True, text=True)
+    if completed.returncode != 0:
+        raise RuntimeError(f"rclone failed: {(completed.stderr or completed.stdout).strip()[-300:]}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--backup-root", required=True, type=Path)
@@ -101,6 +111,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="text file with the age PUBLIC key (starts with age1); not secret")
     parser.add_argument("--destination", required=True, type=Path)
     parser.add_argument("--age-exe", default="age")
+    parser.add_argument("--rclone-exe", default="rclone")
+    parser.add_argument("--rclone-remote", default=None,
+                        help="e.g. gdrive:AgroSat_backups; when set, the encrypted folder is mirrored there")
     parser.add_argument("--keep", type=int, default=30)
     args = parser.parse_args(argv)
     if not args.recipients_file.is_file():
@@ -121,6 +134,13 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as error:  # noqa: BLE001 - report and fail the scheduled run
         print(json.dumps({"ok": False, "error": str(error)}), file=sys.stderr)
         return 3
+    if args.rclone_remote:
+        try:
+            push_with_rclone(args.rclone_exe, args.destination, args.rclone_remote)
+            result["cloud"] = args.rclone_remote
+        except Exception as error:  # noqa: BLE001
+            print(json.dumps({"ok": False, "error": str(error)}), file=sys.stderr)
+            return 3
     print(json.dumps({"ok": result["newest_is_offsite"], **result}))
     return 0 if result["newest_is_offsite"] else 3
 

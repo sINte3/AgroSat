@@ -114,3 +114,23 @@ def test_a_secret_key_file_is_refused_as_recipients(tmp_path):
     bad.write_text("AGE-SECRET-KEY-1ABCDEF\n", encoding="utf-8")
     assert offsite.main(["--backup-root", str(tmp_path / "root"), "--recipients-file", str(bad),
                          "--destination", str(tmp_path / "dest")]) == 2
+
+
+def test_cloud_push_failure_fails_the_run_and_success_is_reported(tmp_path, monkeypatch):
+    root, dest = tmp_path / "root", tmp_path / "dest"
+    dest.mkdir()
+    make_backup(root, "20261201T010000Z")
+    recipients = tmp_path / "r.txt"
+    recipients.write_text("age1" + "x" * 60 + "\n", encoding="utf-8")
+    monkeypatch.setattr(offsite, "age_encrypt", lambda exe, file: fake_encrypt)
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 1 if "bad:" in cmd[3] else 0, "", "boom")
+
+    monkeypatch.setattr(offsite.subprocess, "run", fake_run)
+    base = ["--backup-root", str(root), "--recipients-file", str(recipients), "--destination", str(dest)]
+    assert offsite.main(base + ["--rclone-remote", "gdrive:AgroSat_backups"]) == 0
+    assert "--max-delete" in calls[0] and calls[0][1] == "sync"
+    assert offsite.main(base + ["--rclone-remote", "bad:x"]) == 3
