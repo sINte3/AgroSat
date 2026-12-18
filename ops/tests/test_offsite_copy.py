@@ -93,7 +93,9 @@ def test_real_age_round_trip_only_the_private_key_opens_it(tmp_path):
     root, dest = tmp_path / "root", tmp_path / "dest"
     dest.mkdir()
     made = make_backup(root, "20261201T010000Z")
-    assert offsite.main(["--backup-root", str(root), "--recipient", public, "--destination", str(dest)]) == 0
+    recipients = tmp_path / "recipient.txt"
+    recipients.write_text(public + "\n", encoding="utf-8")
+    assert offsite.main(["--backup-root", str(root), "--recipients-file", str(recipients), "--destination", str(dest)]) == 0
     out = tmp_path / "back.zip"
     subprocess.run(["age", "-d", "-i", str(key), "-o", str(out), str(dest / f"{made.name}.zip.age")], check=True)
     with zipfile.ZipFile(out) as archive:
@@ -103,3 +105,12 @@ def test_real_age_round_trip_only_the_private_key_opens_it(tmp_path):
     wrong = subprocess.run(["age", "-d", "-i", str(other), "-o", str(tmp_path / "x"), str(dest / f"{made.name}.zip.age")],
                            capture_output=True)
     assert wrong.returncode != 0
+
+
+def test_a_secret_key_file_is_refused_as_recipients(tmp_path):
+    (tmp_path / "root").mkdir()
+    (tmp_path / "dest").mkdir()
+    bad = tmp_path / "bad.txt"
+    bad.write_text("AGE-SECRET-KEY-1ABCDEF\n", encoding="utf-8")
+    assert offsite.main(["--backup-root", str(tmp_path / "root"), "--recipients-file", str(bad),
+                         "--destination", str(tmp_path / "dest")]) == 2

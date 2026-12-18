@@ -4,7 +4,7 @@ Runs after the scheduled backup (ops/release/controlplane/backup.py). The server
 the PUBLIC recipient key (age1...), so a stolen copy cannot be opened; the private key lives
 with the owner. Destination is normally a Google Drive for desktop folder, which syncs it off the host.
 
-    python send_offsite.py --backup-root D:\\AgroSat_backups --recipient age1... \\
+    python send_offsite.py --backup-root D:\\AgroSat_backups --recipients-file C:\\AgroSat_ops\\backup-recipient.txt \\
         --destination "G:\\My Drive\\AgroSat_backups" [--age-exe C:\\Tools\\age\\age.exe] [--keep 30]
 
 Exit 0: every sealed backup newer than the last sent one is now encrypted in the destination.
@@ -46,9 +46,9 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def age_encrypt(age_exe: str, recipient: str) -> Callable[[Path, Path], None]:
+def age_encrypt(age_exe: str, recipients_file: Path) -> Callable[[Path, Path], None]:
     def run(source: Path, target: Path) -> None:
-        completed = subprocess.run([age_exe, "-r", recipient, "-o", str(target), str(source)],
+        completed = subprocess.run([age_exe, "-R", str(recipients_file), "-o", str(target), str(source)],
                                    capture_output=True, text=True)
         if completed.returncode != 0:
             raise RuntimeError(f"age failed: {completed.stderr.strip()[:300]}")
@@ -97,13 +97,18 @@ def send(backup_root: Path, destination: Path, encrypt: Callable[[Path, Path], N
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--backup-root", required=True, type=Path)
-    parser.add_argument("--recipient", required=True, help="age public key, starts with age1")
+    parser.add_argument("--recipients-file", required=True, type=Path,
+                        help="text file with the age PUBLIC key (starts with age1); not secret")
     parser.add_argument("--destination", required=True, type=Path)
     parser.add_argument("--age-exe", default="age")
     parser.add_argument("--keep", type=int, default=30)
     args = parser.parse_args(argv)
-    if not args.recipient.startswith("age1") or len(args.recipient) < 50:
-        print("ERROR: --recipient must be an age public key (age1...)", file=sys.stderr)
+    if not args.recipients_file.is_file():
+        print("ERROR: --recipients-file does not exist", file=sys.stderr)
+        return 2
+    keys = [l.strip() for l in args.recipients_file.read_text(encoding="utf-8-sig").splitlines() if l.strip()]
+    if not keys or not all(k.startswith("age1") for k in keys):
+        print("ERROR: recipients file must hold only age public keys (age1...), never a secret key", file=sys.stderr)
         return 2
     if not args.backup_root.is_dir() or not args.destination.is_dir():
         print("ERROR: backup root and destination must be existing folders", file=sys.stderr)
@@ -112,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         print("ERROR: destination must be outside the backup root", file=sys.stderr)
         return 2
     try:
-        result = send(args.backup_root, args.destination, age_encrypt(args.age_exe, args.recipient), max(3, args.keep))
+        result = send(args.backup_root, args.destination, age_encrypt(args.age_exe, args.recipients_file), max(3, args.keep))
     except Exception as error:  # noqa: BLE001 - report and fail the scheduled run
         print(json.dumps({"ok": False, "error": str(error)}), file=sys.stderr)
         return 3
