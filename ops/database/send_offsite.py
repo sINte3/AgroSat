@@ -34,8 +34,12 @@ def sealed_backups(backup_root: Path) -> list[Path]:
     return sorted(found, key=lambda d: d.name.split("-")[-3] if d.name.count("-") >= 3 else d.name)
 
 
+def _final_files(destination: Path):
+    return [p for p in destination.glob(f"*{SUFFIX}") if not p.name.startswith(".")]
+
+
 def sent_ids(destination: Path) -> set[str]:
-    return {p.name[: -len(SUFFIX)] for p in destination.glob(f"*{SUFFIX}")}
+    return {p.name[: -len(SUFFIX)] for p in _final_files(destination)}
 
 
 def sha256_file(path: Path) -> str:
@@ -56,7 +60,7 @@ def age_encrypt(age_exe: str, recipients_file: Path) -> Callable[[Path, Path], N
 
 
 def prune(destination: Path, keep: int) -> list[str]:
-    files = sorted(destination.glob(f"*{SUFFIX}"), key=lambda p: p.name)
+    files = sorted(_final_files(destination), key=lambda p: p.name)
     removed = []
     for old in files[: max(0, len(files) - keep)]:
         old.unlink()
@@ -75,7 +79,7 @@ def send(backup_root: Path, destination: Path, encrypt: Callable[[Path, Path], N
     pending = [d for d in sealed if d.name not in done][-MAX_PER_RUN:]
     sent = []
     for directory in pending:
-        with tempfile.TemporaryDirectory() as work:
+        with tempfile.TemporaryDirectory(dir=destination) as work:  # same volume as the output, never the system temp
             archive = Path(shutil.make_archive(str(Path(work) / directory.name), "zip", directory))
             staging = destination / f".incoming-{directory.name}{SUFFIX}"
             try:
@@ -98,7 +102,7 @@ def push_with_rclone(rclone_exe: str, folder: Path, remote: str) -> None:
     """Mirror the encrypted folder to the cloud. Only encrypted files are included; --max-delete
     stops a bug from wiping the cloud copy."""
     completed = subprocess.run(
-        [rclone_exe, "sync", str(folder), remote, "--include", "*.zip.age", "--include", "*.zip.age.sha256",
+        [rclone_exe, "sync", str(folder), remote, "--exclude", ".incoming-*", "--include", "*.zip.age", "--include", "*.zip.age.sha256",
          "--max-delete", "5", "--retries", "3"], capture_output=True, text=True)
     if completed.returncode != 0:
         raise RuntimeError(f"rclone failed: {(completed.stderr or completed.stdout).strip()[-300:]}")

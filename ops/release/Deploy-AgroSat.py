@@ -4,12 +4,12 @@ Wraps the tested control plane (Invoke-AgroSatControlPlane.py: staged build, pre
 backup, migration, health check, automatic rollback) so nobody types its 17 arguments.
 
     python Deploy-AgroSat.py --ref task/278-stage0-integration            # CHECK ONLY, changes nothing
-    python Deploy-AgroSat.py --ref task/278-stage0-integration --apply    # asks to type YES, then deploys
+    python Deploy-AgroSat.py --ref task/278-stage0-integration --apply    # asks to type ДА, then deploys
 
 What it does by itself: fetch the ref, find the running release (from /health/ready), preview the
 database migration against a throwaway checkout, write the authorization file outside every
 release tree, run the controller, then re-point the off-site backup job at the new release and
-check health. A migration is run only when the owner types MIGRATE; an irreversible one is refused
+check health. A migration is run only when the owner types МИГРАЦИЯ; an irreversible one is refused
 here and must be done by hand with a restore plan.
 
 Python standard library only. Run it with the CURRENT release's venv python.
@@ -21,6 +21,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -42,15 +43,28 @@ class Stop(Exception):
 
 
 def run(command: list[str], *, check: bool = True) -> subprocess.CompletedProcess:
-    done = subprocess.run(command, capture_output=True, text=True)
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    except OSError as error:
+        raise Stop(f"не удалось запустить {command[0]}: {error}")
     if check and done.returncode != 0:
         raise Stop(f"команда завершилась с ошибкой ({done.returncode}): {' '.join(command[:4])} ...\n"
                    f"{(done.stdout or '')[-600:]}\n{(done.stderr or '')[-600:]}")
     return done
 
 
-def health_revision(http: Callable[[str], dict]) -> str:
-    sha = str(http(HEALTH_URL).get("release_revision", ""))
+def health_revision(http: Callable[[str], dict], attempts: int = 1, pause: float = 5.0) -> str:
+    last: Exception | None = None
+    for attempt in range(attempts):
+        try:
+            sha = str(http(HEALTH_URL).get("release_revision", ""))
+            break
+        except (OSError, ValueError) as error:  # URLError/HTTPError/timeout are OSError
+            last = error
+            if attempt + 1 < attempts:
+                time.sleep(pause)
+    else:
+        raise Stop(f"сайт не отвечает на {HEALTH_URL}: {last}")
     if not SHA.match(sha):
         raise Stop("не удалось определить текущую версию: /health/ready не вернул 40-значный release_revision")
     return sha
@@ -64,9 +78,13 @@ def http_json(url: str) -> dict:
 def controller_json(runner, python: Path, script: Path, *args: str) -> dict:
     done = runner([str(python), "-B", str(script), *args], check=False)
     try:
-        return {"_exit": done.returncode, **json.loads(done.stdout)}
+        document = {"_exit": done.returncode, **json.loads(done.stdout)}
     except ValueError:
         raise Stop(f"контроллер вернул не JSON (код {done.returncode}):\n{(done.stdout or done.stderr)[-800:]}")
+    if document.get("status") == "FAIL" and document.get("error"):
+        error = document["error"]
+        raise Stop(f"контроллер отказал ДО изменений: {error.get('code', error)} {error.get('message', '')}".strip())
+    return document
 
 
 def resolve_candidate(runner, repository: Path, ref: str) -> str:
@@ -81,6 +99,8 @@ def resolve_candidate(runner, repository: Path, ref: str) -> str:
 def migration_preview(runner, repository: Path, candidate: str, python: Path, script: Path) -> dict:
     """What the database needs, computed against a throwaway checkout of the candidate."""
     tree = OPS_ROOT / "worktrees" / candidate[:12]
+    runner(["git", "-C", str(repository), "worktree", "remove", "--force", str(tree)], check=False)
+    runner(["git", "-C", str(repository), "worktree", "prune"], check=False)
     runner(["git", "-C", str(repository), "worktree", "add", "--detach", "--force", str(tree), candidate])
     try:
         return controller_json(runner, python, script, "migration-plan", "--python", str(python),
@@ -97,7 +117,7 @@ def describe(current: str, candidate: str, plan: dict) -> str:
         lines.append("База данных:             изменений схемы нет")
     elif status == "upgrade":
         steps = ", ".join(f"{s['revision']} ({s['classification']})" for s in inner["steps"])
-        lines.append(f"База данных:             НУЖНА МИГРАЦИЯ {inner['db_revision_before']} → {inner['target_revision']}: {steps}")
+        lines.append(f"База данных:             НУЖНА МИГРАЦИЯ {inner['db_revision_before']} -> {inner['target_revision']}: {steps}")
     else:
         lines.append(f"База данных:             ВЫКАТКА БЛОКИРОВАНА ({inner.get('reason', status)})")
     return "\n".join(lines)
@@ -124,6 +144,8 @@ def deploy(argv: list[str] | None = None, *, runner=run, ask=input, http=http_js
         if tasks.get("status") != "PASS":
             raise Stop("задачи Планировщика не в ожидаемом состоянии; контроллер сообщает: "
                        + json.dumps(tasks.get("tasks", tasks), ensure_ascii=False)[:600])
+        if not BACKUP_POLICY.is_file():
+            raise Stop(f"не найден файл настроек копии базы: {BACKUP_POLICY} (выкатка делает копию перед изменениями)")
         plan = migration_preview(runner, args.repository, candidate, python, script)
         print(describe(current, candidate, plan))
         inner = plan.get("plan", {})
@@ -162,10 +184,10 @@ def deploy(argv: list[str] | None = None, *, runner=run, ask=input, http=http_js
             print("ВЫКАТКА НЕ ЗАВЕРШЕНА. Откат:", result.get("rollback_result"), "| состояние:", result.get("state"))
             print("Проверьте сайт; пришлите этот текст координатору.")
             return 3
-        after = health_revision(http)
+        _repoint_offsite(candidate)  # before the health check: the release is live either way
+        after = health_revision(http, attempts=6, pause=5.0)
         if after != candidate:
             raise Stop(f"контроллер сообщил PASS, но сайт отвечает версией {after[:12]} вместо {candidate[:12]}")
-        _repoint_offsite(current, candidate)
         print(f"ГОТОВО. Работает версия {candidate[:12]}. Предыдущая ({current[:12]}) сохранена для отката.")
         print("Если на сайте что-то не так — пришлите это сообщение; ручной откат делается командой "
               "rollback контроллера (предыдущая версия лежит на диске).")
@@ -173,14 +195,22 @@ def deploy(argv: list[str] | None = None, *, runner=run, ask=input, http=http_js
     except Stop as stop:
         print("ОСТАНОВЛЕНО:", stop)
         return 2
+    except (KeyboardInterrupt, EOFError):
+        print("\nПрервано. Если выкатка уже началась, не запускайте новую: пришлите состояние координатору.")
+        return 1
 
 
-def _repoint_offsite(old: str, new: str) -> None:
-    """The off-site backup job runs python from a release directory; keep it pointing at a live one."""
-    if OFFSITE_CMD.is_file():
-        text = OFFSITE_CMD.read_text(encoding="ascii")
-        if old in text:
-            OFFSITE_CMD.write_text(text.replace(old, new), encoding="ascii")
+def _repoint_offsite(new: str) -> None:
+    """The off-site backup job runs python from a release directory; keep it pointing at the live one."""
+    if not OFFSITE_CMD.is_file():
+        print("ВНИМАНИЕ: не найден", OFFSITE_CMD, "— проверьте задачу отправки копий вручную.")
+        return
+    text = OFFSITE_CMD.read_text(encoding="ascii")
+    updated, count = re.subn(r"(PROGRAM_R3[\\/])[0-9a-f]{40}", lambda m: m.group(1) + new, text)
+    if count == 0:
+        print("ВНИМАНИЕ: в", OFFSITE_CMD, "не найден путь к версии — проверьте задачу отправки копий вручную.")
+    elif updated != text:
+        OFFSITE_CMD.write_text(updated, encoding="ascii")
 
 
 if __name__ == "__main__":

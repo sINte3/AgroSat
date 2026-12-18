@@ -52,7 +52,9 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setattr(deploy, "OPS_ROOT", tmp_path / "ops")
     monkeypatch.setattr(deploy, "OFFSITE_CMD", tmp_path / "ops" / "run_offsite.cmd")
     (tmp_path / "ops").mkdir()
-    (tmp_path / "ops" / "run_offsite.cmd").write_text(f"python {CURRENT}\\x", encoding="ascii")
+    (tmp_path / "ops" / "policy.json").write_text("{}")
+    monkeypatch.setattr(deploy, "BACKUP_POLICY", tmp_path / "ops" / "policy.json")
+    (tmp_path / "ops" / "run_offsite.cmd").write_text(f"python C:\\r\\PROGRAM_R3\\{CURRENT}\\x", encoding="ascii")
     return tmp_path
 
 
@@ -132,3 +134,58 @@ def test_already_running_version_is_a_noop(server):
     fake = Fake(NOOP)
     fake_candidate_is_current = lambda c, check=True: subprocess.CompletedProcess(c, 0, CURRENT + "\n", "")
     assert deploy.deploy(["--ref", "x"], runner=fake_candidate_is_current, http=health([CURRENT])) == 0
+
+
+def test_controller_refusal_before_changes_is_not_reported_as_a_failed_release(server, capsys):
+    class Refusing(Fake):
+        def __call__(self, command, check=True):
+            if "release" in command and "--mode" in command:
+                self.calls.append(command)
+                doc = {"status": "FAIL", "error": {"code": "PRECHECK_SENTINEL_RUNNING", "message": "busy"}}
+                return subprocess.CompletedProcess(command, 2, json.dumps(doc), "")
+            return super().__call__(command, check)
+
+    assert deploy.deploy(["--ref", "x", "--apply"], runner=Refusing(NOOP), http=health([CURRENT]),
+                         ask=lambda _: "ДА") == 2
+    out = capsys.readouterr().out
+    assert "PRECHECK_SENTINEL_RUNNING" in out and "None" not in out
+
+
+def test_unreachable_site_is_a_readable_stop_not_a_traceback(server, capsys):
+    def down(url):
+        raise OSError("connection refused")
+
+    assert deploy.deploy(["--ref", "x"], runner=Fake(NOOP), http=down) == 2
+    assert "не отвечает" in capsys.readouterr().out
+
+
+def test_missing_backup_policy_stops_before_anything(server, monkeypatch, capsys):
+    monkeypatch.setattr(deploy, "BACKUP_POLICY", server / "ops" / "missing.json")
+    fake = Fake(NOOP)
+    assert deploy.deploy(["--ref", "x", "--apply"], runner=fake, http=health([CURRENT]), ask=lambda _: "ДА") == 2
+    assert "authorize" not in fake.verbs()
+
+
+def test_offsite_job_is_repointed_even_if_it_pointed_at_an_older_release(server):
+    cmd = server / "ops" / "run_offsite.cmd"
+    cmd.write_text("x PROGRAM_R3\\" + "d" * 40 + "\\backend\\python.exe y", encoding="ascii")
+    deploy._repoint_offsite(CANDIDATE)
+    assert "PROGRAM_R3\\" + CANDIDATE in cmd.read_text(encoding="ascii")
+
+
+def test_every_command_the_wrapper_builds_parses_with_the_real_controller_parser(server):
+    spec = importlib.util.spec_from_file_location(
+        "invoke_cp", Path(__file__).resolve().parents[1] / "release" / "Invoke-AgroSatControlPlane.py")
+    invoke = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(invoke)
+    parser = invoke.build_parser()
+    fake = Fake(UPGRADE)
+    answers = iter(["ДА", "МИГРАЦИЯ"])
+    deploy.deploy(["--ref", "x", "--apply"], runner=fake, http=health([CURRENT, CANDIDATE]), ask=lambda _: next(answers))
+    seen = 0
+    for command in fake.calls:
+        if command[0] == "git":
+            continue
+        parser.parse_args([str(a) for a in command[3:]])  # raises SystemExit on drift
+        seen += 1
+    assert seen == 4  # tasks, migration-plan, authorize, release
