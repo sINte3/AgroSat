@@ -41,7 +41,7 @@ export default class RenderErrorBoundary extends Component {
 
 export function RouteErrorFallback({ onRetry, onNavigateHome, homeLabel = 'На главную' }) {
   return (
-    <section role="alert" aria-labelledby="route-error-title" className="flex h-full items-center justify-center overflow-y-auto p-6 pt-20" data-testid="route-error-boundary">
+    <section role="alert" aria-labelledby="route-error-title" className="flex h-full items-center justify-center overflow-y-auto p-6" data-testid="route-error-boundary">
       <div className="max-w-lg rounded-xl border border-red-200 bg-white p-6 text-center shadow-sm">
         <h2 id="route-error-title" className="text-lg font-semibold text-red-900">Раздел не удалось отобразить</h2>
         <p className="mt-2 text-sm leading-6 text-agro-muted">Произошла ошибка интерфейса этого раздела. Данные на сервере и локальные черновики не изменены. Повторите попытку или перейдите в другой раздел.</p>

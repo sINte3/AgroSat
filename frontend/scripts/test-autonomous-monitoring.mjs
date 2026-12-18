@@ -20,7 +20,7 @@ for (const state of ['NEW', 'CONFIRMED', 'DISMISSED', 'INSPECTION_CREATED', 'RES
 assert.ok(page.includes('AbortController') && page.includes("window.removeEventListener('offline'"));
 assert.ok(page.includes("map.remove()") && page.includes("removeSource('monitoring-zones')") && page.includes("map.off('click'"));
 assert.ok(page.includes('aria-busy') && page.includes('role="alert"') && page.includes('aria-describedby'));
-assert.ok(page.includes('min-h-11') && page.includes("h-[calc(100vh-4rem)]"));
+assert.ok(page.includes('min-h-11'));
 assert.ok(!page.includes('start') || !api.includes('all-active-fields'));
 assert.ok(api.includes('__noRetry: true'));
 assert.ok(app.includes("'/monitoring': 'monitoring'") && app.includes('<MonitoringPage'));

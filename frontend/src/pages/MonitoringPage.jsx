@@ -121,7 +121,7 @@ export default function MonitoringPage({ enterprises = [], onNavigate }) {
 
   const latest = data.status?.latest_run;
   const counts = data.status?.freshness || {};
-  return <section className="h-[calc(100vh-4rem)] overflow-y-auto bg-slate-50 p-3 sm:p-5" aria-busy={loading}>
+  return <section className="h-full overflow-y-auto bg-slate-50 p-3 sm:p-5" aria-busy={loading}>
     <div className="mx-auto flex max-w-[1600px] flex-col gap-4">
       {!online && <div role="status" className="rounded-lg bg-amber-100 px-4 py-3 text-sm font-medium text-amber-950">Нет сети. Показано последнее загруженное состояние; решения временно недоступны.</div>}
       {error && <div role="alert" className="flex items-center justify-between gap-3 rounded-lg bg-red-100 px-4 py-3 text-sm text-red-900"><span>{error}</span><button type="button" className="btn-secondary min-h-11" onClick={() => load(new AbortController().signal)}>Повторить</button></div>}
