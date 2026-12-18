@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -99,14 +100,15 @@ def resolve_candidate(runner, repository: Path, ref: str) -> str:
 def migration_preview(runner, repository: Path, candidate: str, python: Path, script: Path) -> dict:
     """What the database needs, computed against a throwaway checkout of the candidate."""
     tree = OPS_ROOT / "worktrees" / candidate[:12]
-    runner(["git", "-C", str(repository), "worktree", "remove", "--force", str(tree)], check=False)
+    shutil.rmtree(tree, ignore_errors=True)  # a leftover from a crashed preview
     runner(["git", "-C", str(repository), "worktree", "prune"], check=False)
-    runner(["git", "-C", str(repository), "worktree", "add", "--detach", "--force", str(tree), candidate])
+    runner(["git", "-C", str(repository), "worktree", "add", "--detach", str(tree), candidate])
     try:
         return controller_json(runner, python, script, "migration-plan", "--python", str(python),
                                "--backend", str(tree / "backend"), "--env-file", str(ENV_FILE), "--database", DATABASE)
     finally:
-        runner(["git", "-C", str(repository), "worktree", "remove", "--force", str(tree)], check=False)
+        shutil.rmtree(tree, ignore_errors=True)
+        runner(["git", "-C", str(repository), "worktree", "prune"], check=False)
 
 
 def describe(current: str, candidate: str, plan: dict) -> str:

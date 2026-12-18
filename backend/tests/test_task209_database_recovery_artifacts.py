@@ -29,9 +29,9 @@ from controlplane import backup  # noqa: E402
 
 
 def test_database_ops_directory_holds_only_the_current_contract():
-    assert {path.name for path in OPS.iterdir()} == {
+    assert {path.name for path in OPS.iterdir() if path.name != "__pycache__"} == {
         "README.md", "database-backup-policy.example.json", "Install-DatabaseBackupTask.ps1",
-        "Inspect-DatabaseBackupTask.ps1"}
+        "Inspect-DatabaseBackupTask.ps1", "send_offsite.py"}
 
 
 def test_backup_is_valid_only_when_the_dump_proves_itself():
