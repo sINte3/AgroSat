@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import hashlib
 import hmac
 
+import models.registry  # noqa: F401  (registers every model so relationships resolve)
 from database import SessionLocal, init_db
 from models.enterprise import Enterprise
 from models.crop import CropType, UZBEKISTAN_CROPS

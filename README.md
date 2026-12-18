@@ -1,113 +1,81 @@
-# 🌾 AgroSat
+# AgroSat
 
-**Система интеллектуального мониторинга полей**
-Бухоро Агрокластер, Узбекистан
+Внутренняя система Бухоро Агрокластера: по снимкам Sentinel-2 замечать проблемы на полях,
+доводить сигнал до агронома, фиксировать осмотр и меры. Суть, состояние и план — в
+[`HANDOFF.md`](HANDOFF.md); обоснование решений — в [`docs/AUDIT_2026-11-21.md`](docs/AUDIT_2026-11-21.md).
 
----
+Стек: FastAPI + SQLAlchemy + PostgreSQL 16 / PostGIS, React + Vite + MapLibre, отдельный
+процесс сбора спутниковых данных по расписанию. Продакшен — один сервер Windows
+(Планировщик Windows, доступ через Cloudflare-туннель).
 
-## Что это
+## Запустить у себя (проверено на Linux)
 
-AgroSat — внутренняя платформа для:
-- Спутникового мониторинга полей (NDVI из Sentinel-2)
-- Раннего выявления проблем на посевах
-- Агрономических рекомендаций на основе AI
-- Управления полями 30 дочерних предприятий кластера
+Нужны: Python 3.13+, Node 22+, PostgreSQL 16 с PostGIS (пакет `postgresql-16-postgis-3`).
 
-## Быстрый старт
+1. **База.** Создайте пустую базу (имя для тестов должно начинаться с `agrosat_h0a`, например
+   `agrosat_h0a_local`) и пользователя.
+2. **Настройки.** Backend читает переменные окружения и файл `backend/.env` (образца нет —
+   создайте сами). Обязательные:
+   - `DATABASE_URL=postgresql://пользователь:пароль@localhost:5432/имя_базы`
+   - `SECRET_KEY=` любая длинная случайная строка (≥ 32 символа; пустая или «dev»-значение
+     приложение не запустит)
+   - `AGROSAT_BOOTSTRAP_ADMIN_PASSWORD=` пароль первого администратора (≥ 16 символов,
+     заглавные, строчные, цифры и спецсимвол) — нужен только при первом заполнении
+3. **Backend.**
+   ```bash
+   cd backend
+   pip install -r requirements-dev.txt
+   python -m alembic upgrade head          # создаёт все таблицы (ревизии 0001 → 0016)
+   python scripts/seed_data.py             # справочник культур, ДЕМО-предприятия и ДЕМО-поля, админ admin@agrosat.uz
+   python -m uvicorn main:app --port 8000
+   ```
+   Документация API: <http://localhost:8000/api/docs> (сейчас открыта всегда, в том числе в
+   продакшене — известный дефект, закроется отдельной задачей).
+4. **Frontend.**
+   ```bash
+   cd frontend
+   npm ci
+   npm run dev          # http://localhost:5173, запросы /api идут на localhost:8000
+   npm run build        # продакшен-сборка
+   ```
+   Вход: `admin@agrosat.uz` и пароль из шага 2. Удалите `AGROSAT_BOOTSTRAP_ADMIN_PASSWORD`
+   из окружения после первого входа.
 
-### 1. Требования
-- Docker + Docker Compose
-- Python 3.11+
-- Node.js 22+
+Реальные спутниковые данные нужны только сборщику (`backend/scripts/run_ndvi_collection_cycle.py`,
+ключи CDSE/Sentinel Hub — через переменные окружения на сервере, не в репозитории). Без ключей
+приложение запускается и работает на уже загруженных данных; **тестовых (mock) данных в базу
+система не пишет** — запись заблокирована намеренно.
 
-### 2. Настройка
-
-```bash
-# Клонировать / распаковать проект
-cd agrosat
-
-# Создать .env файл
-cp .env.example .env
-# Отредактируйте .env — добавьте Sentinel Hub ключи (опционально)
-
-# Запустить БД
-docker-compose up -d db redis
-```
-
-### 3. Backend
+## Тесты
 
 ```bash
 cd backend
-pip install -r requirements.txt
-
-# Инициализация БД + тестовые данные
-python scripts/seed_data.py
-
-# Запуск сервера
-uvicorn main:app --reload --port 8000
+SECRET_KEY=любая-длинная-случайная-строка python -m pytest tests -q
 ```
 
-Откройте http://localhost:8000/api/docs — интерактивная документация API.
+- Тесты на настоящей базе пропускаются, пока не задан `AGROSAT_TEST_DATABASE_URL`
+  (та же пустая база `agrosat_h0a_*`, после `alembic upgrade head`).
+- Несколько тестов рассчитаны на Windows (пути и блокировки) и на Linux падают — их
+  судья CI. Сейчас это 6 тестов.
+- Фронтенд: `cd frontend && npm run test:contracts && npm run build`.
 
-### 4. Frontend (после создания)
+CI (GitHub Actions) запускается на каждую ветку `task/**` и обязателен перед слиянием в `main`.
 
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Откройте http://localhost:5173
-
-## Sentinel Hub (спутниковые данные)
-
-Без ключей система работает в **Mock режиме** — генерирует реалистичные тестовые данные.
-Для реальных данных:
-
-1. Зарегистрируйтесь на https://www.sentinel-hub.com/ (бесплатно)
-2. Dashboard → User Settings → OAuth Clients → New OAuth Client
-3. Добавьте Client ID и Client Secret в `.env`
-
-**Бесплатный план:** 30,000 processing units/месяц
-При 100 полях ~50 га: ~5,000 PU/месяц ✅
-
-## Структура проекта
+## Устройство
 
 ```
-agrosat/
-├── backend/
-│   ├── models/          ← Модели БД (SQLAlchemy + PostGIS)
-│   ├── api/             ← REST эндпоинты (FastAPI)
-│   ├── services/        ← Бизнес-логика (спутники, алерты, погода)
-│   ├── scripts/         ← Утилиты (seed, импорт)
-│   ├── main.py          ← Точка входа
-│   └── scheduler.py     ← Авто-обновление NDVI
-├── frontend/            ← React интерфейс (создаётся в следующем шаге)
-├── docker-compose.yml
-└── CLAUDE_CODE_PLAN.md  ← Подробный план для продолжения разработки
+backend/
+  api/        REST-эндпоинты (FastAPI), роли: admin, manager, agronomist, viewer
+  models/     модели SQLAlchemy/PostGIS
+  services/   расчёт индексов, алерты, очередь «Внимание», PDF
+  scripts/    сбор данных, импорт KML, управление учётками
+  alembic/    миграции базы (одна ревизия на изменение схемы)
+frontend/     React-интерфейс
+ops/          выкатка и запуск на сервере Windows
+docs/         аудит; архив старых задач — docs/archive/tasks/
 ```
 
-## Культуры в справочнике
+## Правила работы
 
-| Код | Название | Сезон |
-|-----|----------|-------|
-| cotton | Хлопок | Апр–Окт |
-| wheat | Пшеница озимая | Окт–Июн |
-| rice | Рис | Май–Сен |
-| maize | Кукуруза | Апр–Сен |
-| sunflower | Подсолнечник | Апр–Сен |
-| vegetables | Овощи | Мар–Окт |
-| alfalfa | Люцерна | Мар–Окт |
-| fallow | Пар | — |
-
-## Дорожная карта
-
-- **Phase 0** (текущая): Ядро системы, NDVI мониторинг для кластера
-- **Phase 1**: Мобильная версия (PWA), первые внешние клиенты
-- **Phase 2**: Масштабирование на все вилояты Узбекистана
-- **Phase 3**: Международный рынок
-
----
-
-*Разработка: Умид, Бухоро Агрокластер*
-*Технологии: FastAPI, PostgreSQL/PostGIS, Sentinel-2, React, MapLibre GL*
+См. [`CLAUDE.md`](CLAUDE.md): одно изменение — один коммит `TASK_XXX`, готово = запущено своими
+руками, миграции на продакшен накатывает человек, секреты не попадают в репозиторий.
