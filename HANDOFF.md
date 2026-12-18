@@ -150,6 +150,20 @@ upgrade head` (0001→0016 собирается), затем `python -m pytest t
 тестов, рассчитанных на Windows (пути/блокировки), и 2 теста «обрыва соединения» — в CI на
 Windows они зелёные.
 
+Копия базы (18.12.2026, TASK_287–289): ночная задача `AgroSat_PROGRAM_R3_DatabaseBackup` (03:30) пишет
+копию в `C:\AgroSat_backups\production` и вторую обязательную копию на `D:\AgroSat_backups\secondary`;
+задача `AgroSat_OffsiteBackup` (04:30, SYSTEM) шифрует свежие копии `age` (на сервере только открытый ключ
+`C:\AgroSat_ops\backup-recipient.txt`, личный ключ хранит владелец вне сервера) и зеркалит их в Google Drive
+(`gdrive:AgroSat_backups`, `rclone`, область `drive.file`, собственный OAuth-клиент проекта `agrosat-backup`,
+конфиг `C:\AgroSat_ops\rclone.conf`). Google Drive для компьютеров на Windows Server 2019 не ставится.
+Ключи Google проходили через чат; владелец осознанно отказался их менять (принял риск). Пробное
+восстановление из облака (скачать, расшифровать личным ключом, развернуть в тестовую базу) ещё НЕ делали.
+
+Выкатка (TASK_290): `ops/release/Deploy-AgroSat.py` — тонкая обёртка над проверенным контроллером
+(`Invoke-AgroSatControlPlane.py`: сборка, копия, миграция, проверка здоровья, автооткат). Без `--apply`
+только проверяет; с `--apply` просит ввести ДА (и МИГРАЦИЯ при смене схемы), создаёт разрешение, запускает
+контроллер и перенацеливает `run_offsite.cmd` на новую версию. На сервере ещё не запускалась.
+
 Расчистка, часть 1 (TASK_284): 52 корневых `TASK_*.md` перенесены в `docs/archive/tasks/`, удалены
 `agrosat_codebase.txt`, `backend.log`, дубликат `.agents/.agents`, `create_stubs.py`, `add_garden.py`.
 TASK_285: новый `README.md` по проверенному чистому запуску; `seed_data.py` починен (дефект №18).
