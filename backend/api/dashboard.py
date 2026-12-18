@@ -18,6 +18,7 @@ from sqlalchemy import text
 from database import get_db
 from models.monitoring import User
 from services import observation_quality
+from services.alert_severity import severity_sql
 from services.cache import cache_get, cache_set, cache_delete_pattern
 from api.auth import get_current_active_user
 from api.dependencies import (
@@ -75,8 +76,8 @@ def get_summary(
             alert_counts AS (
                 SELECT
                     f.enterprise_id,
-                    COUNT(*) FILTER (WHERE a.severity = 'critical') AS critical_count,
-                    COUNT(*) FILTER (WHERE a.severity = 'warning') AS warning_count,
+                    COUNT(*) FILTER (WHERE """ + severity_sql("a.severity") + """ = 'critical') AS critical_count,
+                    COUNT(*) FILTER (WHERE """ + severity_sql("a.severity") + """ = 'warning') AS warning_count,
                     COUNT(*) AS active_total
                 FROM alerts a
                 JOIN fields f ON f.id = a.field_id
@@ -118,8 +119,8 @@ def get_summary(
             ),
             alert_counts AS (
                 SELECT
-                    COUNT(*) FILTER (WHERE severity = 'critical') AS critical_count,
-                    COUNT(*) FILTER (WHERE severity = 'warning') AS warning_count,
+                    COUNT(*) FILTER (WHERE """ + severity_sql("severity") + """ = 'critical') AS critical_count,
+                    COUNT(*) FILTER (WHERE """ + severity_sql("severity") + """ = 'warning') AS warning_count,
                     COUNT(*) AS active_total
                 FROM alerts
                 WHERE is_active = true

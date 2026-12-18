@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from api.dependencies import ALLOWED_ROLES, is_tenant_role, normalize_role
 from models.monitoring import User
+from services.alert_severity import severity_sql
 from services.cache import cache_get, cache_get_binary, cache_set, cache_set_binary
 
 
@@ -186,7 +187,7 @@ def _tile_query(scope: TileScope, z: int, x: int, y: int):
                 SELECT
                     COUNT(*) AS active_alerts,
                     CASE MAX(
-                        CASE a.severity
+                        CASE {severity_sql()}
                             WHEN 'critical' THEN 3
                             WHEN 'warning' THEN 2
                             WHEN 'info' THEN 1

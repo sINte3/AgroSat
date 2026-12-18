@@ -28,3 +28,12 @@ def normalize_alert_severity(value: object) -> str:
     stay visible to a human rather than disappear or break a screen.
     """
     return _TO_ALERT_SEVERITY.get(str(value or "").strip().lower(), "warning")
+
+
+def severity_sql(column: str = "a.severity") -> str:
+    """SQL expression equal to normalize_alert_severity(column), for readers that count or sort in SQL.
+
+    ``column`` is a trusted literal from our own code, never user input.
+    """
+    return (f"(CASE lower({column}) WHEN 'critical' THEN 'critical' WHEN 'extreme' THEN 'critical' "
+            f"WHEN 'info' THEN 'info' WHEN 'low' THEN 'info' ELSE 'warning' END)")

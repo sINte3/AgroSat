@@ -22,6 +22,7 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from database import get_db
+from services.alert_severity import severity_sql
 from services.pdf_report import (
     generate_enterprise_pdf,
     generate_management_report_pdf,
@@ -42,6 +43,7 @@ from api.query_bounds import (
 )
 
 logger = logging.getLogger(__name__)
+SEV = severity_sql("a.severity")
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
 
@@ -116,9 +118,9 @@ def _fetch_management_summary_data(
         active_alert_counts AS (
             SELECT
                 f.enterprise_id,
-                COUNT(*) FILTER (WHERE a.severity = 'critical') AS critical_count,
-                COUNT(*) FILTER (WHERE a.severity IN ('warning', 'high')) AS high_count,
-                COUNT(*) FILTER (WHERE a.severity = 'info') AS info_count,
+                COUNT(*) FILTER (WHERE {SEV} = 'critical') AS critical_count,
+                COUNT(*) FILTER (WHERE {SEV} = 'warning') AS high_count,
+                COUNT(*) FILTER (WHERE {SEV} = 'info') AS info_count,
                 COUNT(*) AS total_active
             FROM alerts a
             JOIN fields f ON f.id = a.field_id
@@ -207,9 +209,9 @@ def _fetch_management_summary_data(
         text(f"""
             SELECT
                 COUNT(*) AS total_active,
-                COUNT(*) FILTER (WHERE a.severity = 'critical') AS critical,
-                COUNT(*) FILTER (WHERE a.severity IN ('warning', 'high')) AS high,
-                COUNT(*) FILTER (WHERE a.severity = 'info') AS info
+                COUNT(*) FILTER (WHERE {SEV} = 'critical') AS critical,
+                COUNT(*) FILTER (WHERE {SEV} = 'warning') AS high,
+                COUNT(*) FILTER (WHERE {SEV} = 'info') AS info
             FROM alerts a
             JOIN fields f ON f.id = a.field_id
             WHERE {alert_where}
@@ -218,7 +220,7 @@ def _fetch_management_summary_data(
     ).fetchone()
 
     latest_alerts_sql = text(f"""
-        SELECT a.id, a.title, a.severity, a.triggered_at,
+        SELECT a.id, a.title, {SEV} AS severity, a.triggered_at,
                f.name AS field_name, e.name AS enterprise_name
         FROM alerts a
         JOIN fields f ON f.id = a.field_id

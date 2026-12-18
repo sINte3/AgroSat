@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+
+from services.alert_severity import severity_sql
 import hashlib
 import json
 import re
@@ -172,8 +174,8 @@ alert_cases AS (
   SELECT
     'alert:' || a.id::text,'alert'::text,a.id::text,
     f.enterprise_id,e.name,a.field_id,f.name,crop.crop_type_id,crop.crop_name,
-    lower(a.severity),
-    CASE lower(a.severity) WHEN 'critical' THEN 0 WHEN 'warning' THEN 2 ELSE 3 END,
+    @@SEV@@,
+    CASE @@SEV@@ WHEN 'critical' THEN 0 WHEN 'warning' THEN 2 ELSE 3 END,
     'needs_review'::text,'needs_inspection'::text,NULL::integer,NULL::text,NULL::timestamptz,false,false,false,NULL::text,
     a.triggered_at,NULL::integer,NULL::bigint,NULL::bigint,a.id,
     a.title,
@@ -299,7 +301,7 @@ notification_counts AS (
   WHERE recipient_user_id=:actor_user_id
   GROUP BY enterprise_id,case_key
 )
-"""
+""".replace("@@SEV@@", severity_sql("a.severity"))
 # Current operational truth comes from one projection (services/remediation_status.py)
 # over the canonical inspection and its current plan; corrective_actions never
 # contributes. Substituted as tokens so a typo fails loudly as SQL.

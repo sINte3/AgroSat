@@ -9,6 +9,7 @@ from sqlalchemy import text
 from database import get_db
 from models.monitoring import User
 from datetime import datetime
+from services.alert_severity import severity_sql
 from services.cache import (
     alert_mutation_cache_patterns,
     cache_delete_patterns,
@@ -83,7 +84,7 @@ def get_alerts(
         params["is_active"] = is_active
 
     if severity:
-        conditions.append("a.severity = :severity")
+        conditions.append(f"{severity_sql()} = :severity")
         params["severity"] = severity
 
     if alert_type:
@@ -105,7 +106,7 @@ def get_alerts(
             a.id,
             a.field_id,
             a.alert_type,
-            a.severity,
+            {severity_sql()} AS severity,
             a.title,
             a.description,
             a.recommendation,
@@ -126,7 +127,7 @@ def get_alerts(
         LEFT JOIN ndvi_records n ON n.id = a.ndvi_record_id
         WHERE {where}
         ORDER BY
-            CASE a.severity
+            CASE {severity_sql()}
                 WHEN 'critical' THEN 1
                 WHEN 'warning' THEN 2
                 ELSE 3

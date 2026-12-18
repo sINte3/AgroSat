@@ -23,7 +23,9 @@ ENDPOINT = "/api/management-analytics"
 # Pinned together with DEFINITIONS_VERSION. If this fails, a metric definition,
 # the Operational Center case model or the remediation projection changed:
 # review the change, bump definitions_version when meaning changed, then re-pin.
-PINNED_DEFINITIONS = ("management_analytics_v1", "91bca1b614782a938742b28a71db41d21a9a0fc916a942479f4964540211ea05")
+# TASK_292: alert severity is read through services.alert_severity.severity_sql; meaning is unchanged for
+# canonical rows (critical/warning/info), legacy high/medium/low now map into them. Version kept, re-pinned.
+PINNED_DEFINITIONS = ("management_analytics_v1", "e03f916ab76c52315a4ee598d44d4d99074ae5900ea000c345526b9e93256d00")
 
 
 def user(role="manager", enterprise_id=5, user_id=7):
